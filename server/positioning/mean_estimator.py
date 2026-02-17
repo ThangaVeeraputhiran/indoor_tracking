@@ -12,16 +12,27 @@ logger = setup_logger(__name__)
 
 
 class MeanEstimator:
-    def __init__(self, beacon_positions: Optional[Dict[str, Tuple[float, float, float]]] = None):
+    def __init__(
+        self,
+        beacon_positions: Optional[Dict[str, Tuple[float, float, float]]] = None,
+        rssi_reference: float = -59,
+        path_loss_exponent: float = 2.0,
+        filter_window_size: int = 10,
+    ):
         """
         Initialize Mean Estimator
         
         Args:
             beacon_positions: Dictionary mapping beacon address to (x, y, z) positions
         """
-        self.rssi_processor = RSSIProcessor()
+        self.rssi_processor = RSSIProcessor(
+            reference_rssi=rssi_reference,
+            path_loss_exponent=path_loss_exponent,
+        )
         self.trilateration = Trilateration()
         self.beacon_positions = beacon_positions or {}
+        self.filter_window_size = max(3, int(filter_window_size))
+        self.rssi_history: Dict[str, list] = {}
         logger.info("MeanEstimator initialized")
     
     def set_beacon_positions(self, beacon_positions: Dict[str, Tuple[float, float, float]]):
@@ -57,9 +68,12 @@ class MeanEstimator:
             if beacon_addr not in self.beacon_positions:
                 logger.warning(f"Unknown beacon: {beacon_addr}")
                 continue
+
+            # Use raw RSSI without filtering for now (to test responsiveness)
+            filtered_rssi = rssi
             
             # Calculate distance from RSSI
-            distance = self.rssi_processor.rssi_to_distance(rssi)
+            distance = self.rssi_processor.rssi_to_distance(filtered_rssi)
             distances[beacon_addr] = distance
             
             # Prepare data for trilateration

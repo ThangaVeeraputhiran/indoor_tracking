@@ -78,57 +78,191 @@ def load_position_data(filepath: str):
         print(f"Error loading data: {e}")
         return None
 
-def create_2d_plot(df):
+@st.cache_data
+def load_beacons():
+    """Load beacon positions for plotting"""
+    try:
+        config_path = Path(__file__).resolve().parents[1] / "config" / "beacons.json"
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("beacons", [])
+    except Exception as e:
+        print(f"Error loading beacons: {e}")
+        return []
+
+def compute_bounds(beacons, padding=1.0):
+    if not beacons:
+        return (-1, 11, -1, 11)
+    xs = [b["position"]["x"] for b in beacons]
+    ys = [b["position"]["y"] for b in beacons]
+    min_x, max_x = min(xs) - padding, max(xs) + padding
+    min_y, max_y = min(ys) - padding, max(ys) + padding
+    return (min_x, max_x, min_y, max_y)
+
+def create_2d_plot(df, beacons, show_history=False):
     """Create 2D scatter plot"""
     fig = go.Figure()
     
+    if beacons:
+        beacon_x = [b["position"]["x"] for b in beacons]
+        beacon_y = [b["position"]["y"] for b in beacons]
+        beacon_labels = [b.get("name", b.get("address", "Beacon")) for b in beacons]
+        fig.add_trace(go.Scatter(
+            x=beacon_x,
+            y=beacon_y,
+            mode='markers+text',
+            marker=dict(size=10, color='blue', symbol='square'),
+            text=beacon_labels,
+            textposition='top center',
+            name='Beacons'
+        ))
+
     if len(df) > 0:
         fig.add_trace(go.Scatter(
             x=df['x'],
             y=df['y'],
-            mode='markers',
+            mode='markers+lines' if show_history else 'markers',
             marker=dict(
-                size=12,
-                color='red'
+                size=8 if show_history else 18,
+                color='red',
+                line=dict(color='black', width=1 if not show_history else 0)
             ),
+            line=dict(color='darkred', width=2) if show_history else None,
             name='Current Position'
         ))
+
+    min_x, max_x, min_y, max_y = compute_bounds(beacons)
+    grid_shapes = []
+    step = 1.0
+    x_val = min_x
+    while x_val <= max_x:
+        grid_shapes.append(dict(
+            type='line', x0=x_val, x1=x_val, y0=min_y, y1=max_y,
+            line=dict(color='lightgray', width=1)
+        ))
+        x_val += step
+    y_val = min_y
+    while y_val <= max_y:
+        grid_shapes.append(dict(
+            type='line', x0=min_x, x1=max_x, y0=y_val, y1=y_val,
+            line=dict(color='lightgray', width=1)
+        ))
+        y_val += step
     
     fig.update_layout(
-        title='2D Position Tracking',
+        title='2D Position Tracking (Current)',
         xaxis_title='X (meters)',
         yaxis_title='Y (meters)',
         hovermode='closest',
-        height=500,
-        showlegend=True
+        height=520,
+        showlegend=True,
+        shapes=grid_shapes,
+        xaxis=dict(range=[min_x, max_x], zeroline=True, zerolinewidth=1, zerolinecolor='gray'),
+        yaxis=dict(range=[min_y, max_y], zeroline=True, zerolinewidth=1, zerolinecolor='gray')
     )
     
     return fig
 
-def create_3d_plot(df):
+def create_3d_plot(df, beacons, show_history=False):
     """Create 3D scatter plot"""
-    fig = go.Figure(data=[go.Scatter3d(
+    fig = go.Figure()
+
+    min_x, max_x, min_y, max_y = compute_bounds(beacons, padding=0.5)
+    room_height = 2.8
+    if beacons:
+        room_height = max(b["position"]["z"] for b in beacons) + 0.5
+
+    # Room floor
+    fig.add_trace(go.Mesh3d(
+        x=[min_x, max_x, max_x, min_x],
+        y=[min_y, min_y, max_y, max_y],
+        z=[0, 0, 0, 0],
+        i=[0, 0],
+        j=[1, 2],
+        k=[2, 3],
+        color='rgba(210, 220, 235, 0.65)',
+        name='Floor',
+        hoverinfo='skip'
+    ))
+
+    # Room walls (semi-transparent)
+    wall_color = 'rgba(190, 200, 215, 0.25)'
+    fig.add_trace(go.Mesh3d(
+        x=[min_x, min_x, min_x, min_x],
+        y=[min_y, max_y, max_y, min_y],
+        z=[0, 0, room_height, room_height],
+        i=[0, 0], j=[1, 2], k=[2, 3],
+        color=wall_color, name='Wall', hoverinfo='skip'
+    ))
+    fig.add_trace(go.Mesh3d(
+        x=[max_x, max_x, max_x, max_x],
+        y=[min_y, max_y, max_y, min_y],
+        z=[0, 0, room_height, room_height],
+        i=[0, 0], j=[1, 2], k=[2, 3],
+        color=wall_color, name='Wall', hoverinfo='skip'
+    ))
+    fig.add_trace(go.Mesh3d(
+        x=[min_x, max_x, max_x, min_x],
+        y=[min_y, min_y, min_y, min_y],
+        z=[0, 0, room_height, room_height],
+        i=[0, 0], j=[1, 2], k=[2, 3],
+        color=wall_color, name='Wall', hoverinfo='skip'
+    ))
+    fig.add_trace(go.Mesh3d(
+        x=[min_x, max_x, max_x, min_x],
+        y=[max_y, max_y, max_y, max_y],
+        z=[0, 0, room_height, room_height],
+        i=[0, 0], j=[1, 2], k=[2, 3],
+        color=wall_color, name='Wall', hoverinfo='skip'
+    ))
+
+    if beacons:
+        beacon_x = [b["position"]["x"] for b in beacons]
+        beacon_y = [b["position"]["y"] for b in beacons]
+        beacon_z = [b["position"]["z"] for b in beacons]
+        beacon_labels = [b.get("name", b.get("address", "Beacon")) for b in beacons]
+        fig.add_trace(go.Scatter3d(
+            x=beacon_x,
+            y=beacon_y,
+            z=beacon_z,
+            mode='markers+text',
+            marker=dict(size=6, color='blue'),
+            text=beacon_labels,
+            textposition='top center',
+            name='Beacons'
+        ))
+
+    fig.add_trace(go.Scatter3d(
         x=df['x'],
         y=df['y'],
         z=df['z'],
-        mode='markers',
+        mode='markers+lines+text' if show_history else 'markers+text',
         marker=dict(
-            size=6,
-            color='red'
-        )
-    )])
+            size=4 if show_history else 10,
+            color='red',
+            line=dict(color='black', width=1 if not show_history else 0)
+        ),
+        line=dict(color='darkred', width=2) if show_history else None,
+        text=["Device1"] * len(df),
+        textposition='top center',
+        name='Current Position'
+    ))
     
     fig.update_layout(
-        title='3D Position Tracking',
+        title='3D Position Tracking (Current)',
         scene=dict(
             xaxis_title='X (meters)',
             yaxis_title='Y (meters)',
             zaxis_title='Z (meters)',
+            xaxis=dict(range=[min_x, max_x], zeroline=True, zerolinewidth=1, zerolinecolor='gray'),
+            yaxis=dict(range=[min_y, max_y], zeroline=True, zerolinewidth=1, zerolinecolor='gray'),
+            zaxis=dict(range=[0, room_height], zeroline=True, zerolinewidth=1, zerolinecolor='gray'),
             camera=dict(
-                eye=dict(x=1.5, y=1.5, z=1.3)
+                eye=dict(x=1.6, y=1.6, z=1.2)
             )
         ),
-        height=600
+        height=650,
+        showlegend=True
     )
     
     return fig
@@ -202,9 +336,24 @@ def main():
     
     # Main content
     if st.session_state.messages:
+        beacons = load_beacons()
+        # Build history dataframe
+        history_rows = []
+        for msg in st.session_state.messages:
+            pos = msg['data'].get('position', {})
+            history_rows.append({
+                'timestamp': msg['timestamp'],
+                'x': pos.get('x', 0),
+                'y': pos.get('y', 0),
+                'z': pos.get('z', 0),
+                'scanner_id': msg['data'].get('scanner_id', 'unknown')
+            })
+        df_history = pd.DataFrame(history_rows)
+
         # Use only the latest position for display
         latest_msg = st.session_state.messages[-1]
         latest_pos = latest_msg['data'].get('position', {})
+        latest_scanner = latest_msg['data'].get('scanner_id', 'unknown')
         df = pd.DataFrame([
             {
                 'timestamp': latest_msg['timestamp'],
@@ -214,35 +363,64 @@ def main():
                 'scanner_id': latest_msg['data'].get('scanner_id', 'unknown')
             }
         ])
+
+        st.subheader("Current Location")
+        col1, col2, col3, col4 = st.columns([1.2, 1, 1, 1])
+        with col1:
+            st.metric("Device", latest_scanner)
+            st.caption("Red dot = device position. Blue squares = beacon locations. Grid lines are 1 meter.")
+        with col2:
+            st.metric("X (m)", f"{df['x'].iloc[0]:.2f}")
+        with col3:
+            st.metric("Y (m)", f"{df['y'].iloc[0]:.2f}")
+        with col4:
+            st.metric("Z (m)", f"{df['z'].iloc[0]:.2f}")
+
+        view_mode = st.radio(
+            "View mode",
+            ["Current only", "History"],
+            horizontal=True
+        )
+        show_history = view_mode == "History"
+        if show_history:
+            history_limit = st.selectbox(
+                "History points",
+                [5, 10, 20, 50, 100, 200],
+                index=0
+            )
+            df_view = df_history.tail(history_limit)
+        else:
+            df_view = df
         
         # Tabs
         tab1, tab2, tab3, tab4 = st.tabs(["📊 Real-time 2D", "🎲 3D View", "📈 Charts", "📋 Data"])
         
         with tab1:
             st.subheader("Real-time 2D Position")
-            st.plotly_chart(create_2d_plot(df), use_container_width=True)
+            st.plotly_chart(create_2d_plot(df_view, beacons, show_history), use_container_width=True)
             
             col1, col2, col3 = st.columns(3)
             with col1:
-                st.metric("X", f"{df['x'].iloc[0]:.2f}m")
+                st.metric("X", f"{df_view['x'].iloc[-1]:.2f}m")
             with col2:
-                st.metric("Y", f"{df['y'].iloc[0]:.2f}m")
+                st.metric("Y", f"{df_view['y'].iloc[-1]:.2f}m")
             with col3:
-                st.metric("Z", f"{df['z'].iloc[0]:.2f}m")
+                st.metric("Z", f"{df_view['z'].iloc[-1]:.2f}m")
         
         with tab2:
             st.subheader("3D Position View")
-            st.plotly_chart(create_3d_plot(df), use_container_width=True)
+            st.caption("Room view: blue squares = beacons, red dot = device, light walls/floor = room bounds.")
+            st.plotly_chart(create_3d_plot(df_view, beacons, show_history), use_container_width=True)
         
         with tab3:
-            st.subheader("Position (Current)")
-            st.table(df[['x', 'y', 'z', 'scanner_id']])
+            st.subheader("Position (Current)" if not show_history else "Position (History)")
+            st.table(df_view[['x', 'y', 'z', 'scanner_id']])
         
         with tab4:
             st.subheader("Raw Data")
-            st.dataframe(df, use_container_width=True)
+            st.dataframe(df_view, use_container_width=True)
             
-            csv = df.to_csv(index=False)
+            csv = df_view.to_csv(index=False)
             st.download_button(
                 label="📥 Download CSV",
                 data=csv,

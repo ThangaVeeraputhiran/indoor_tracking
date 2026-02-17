@@ -4,8 +4,8 @@
       "address": "BEACON_1",
       "name": "Beacon_1",
       "position": {
-        "x": 6.1,
-        "y": 4.57,
+        "x": 0.0,
+        "y": 0.0,
         "z": 2.5
       }
     },
@@ -13,8 +13,8 @@
       "address": "BEACON_2",
       "name": "Beacon_2",
       "position": {
-        "x": 6.1,
-        "y": 0.0,
+        "x": 0.0,
+        "y": 6.1,
         "z": 2.5
       }
     },
@@ -22,8 +22,8 @@
       "address": "BEACON_3",
       "name": "Beacon_3",
       "position": {
-        "x": 0.0,
-        "y": 0.0,
+        "x": 6.1,
+        "y": 4.57,
         "z": 2.5
       }
     }

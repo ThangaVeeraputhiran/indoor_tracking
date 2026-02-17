@@ -9,6 +9,10 @@ matplotlib>=3.7.0
 plotly>=5.14.0
 streamlit>=1.25.0
 
+# Web Server for Mobile Scanner
+flask>=2.3.0
+flask-cors>=4.0.0
+
 # Configuration
 python-dotenv>=1.0.0
 

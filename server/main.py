@@ -18,7 +18,11 @@ class PositionServer:
     def __init__(self):
         """Initialize the position tracking server"""
         self.config = Config()
-        self.estimator = MeanEstimator()
+        self.estimator = MeanEstimator(
+            rssi_reference=self.config.get('rssi_reference', -59),
+            path_loss_exponent=self.config.get('path_loss_exponent', 2.0),
+            filter_window_size=self.config.get('filter_window_size', 10),
+        )
         self.collector = DataCollector()
         self.beacon_storage = BeaconStorage()
         

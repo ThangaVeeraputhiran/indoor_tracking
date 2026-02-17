@@ -1,0 +1,290 @@
+/*
+ * ESP8266 Beacon + Phone Scanner (Hybrid Mode)
+ * 
+ * This sketch:
+ * 1. Creates WiFi Access Point (beacon for positioning reference)
+ * 2. Scans for phone's WiFi signal and measures RSSI
+ * 3. Sends phone RSSI data to server via MQTT
+ * 
+ * Hardware: ESP8266 (NodeMCU, Wemos D1, etc.)
+ * Purpose: Stationary beacon that detects phone position
+ */
+
+#include <ESP8266WiFi.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
+
+// ============ CONFIGURATION ============
+
+// Unique beacon identifier - CHANGE THIS FOR EACH BEACON
+// Beacon 1: BEACON_ID = 1, Beacon 2: BEACON_ID = 2, Beacon 3: BEACON_ID = 3
+#define BEACON_ID 1
+
+// === Beacon Settings (Creates WiFi AP for reference) ===
+String apSSID = "BEACON_" + String(BEACON_ID);
+const char* apPassword = "";  // Open network
+const int wifiChannel = 6;
+
+// === Home WiFi Settings (Connects to send data to server) ===
+const char* stationSSID = "Tracker";  // Your home WiFi name
+const char* stationPassword = "abcdefgh";  // Your home WiFi password (empty = open network)
+
+// === MQTT Server (Python server on laptop) ===
+const char* mqtt_server = "192.168.216.65";  // Change to your laptop's IP
+const int mqtt_port = 1883;
+const char* mqtt_topic = "indoor/position/tracking";
+
+// === Phone Detection Settings ===
+// Enter your phone's WiFi hotspot name OR MAC address
+const char* phoneSSID = "vivo y11";  // Your phone's hotspot SSID
+// OR scan for any device with specific MAC (leave phoneSSID = "" to use MAC only)
+const char* phoneMACAddress = "";  // Example: "AA:BB:CC:DD:EE:FF" (optional)
+
+const int SCAN_INTERVAL = 2;  // Scan every 2 seconds
+const int MIN_RSSI = -95;  // Ignore very weak signals
+
+// ============ OBJECTS ============
+WiFiClient espClient;
+PubSubClient client(espClient);
+unsigned long lastScanTime = 0;
+unsigned long lastStatusTime = 0;
+
+// ============ SETUP ============
+
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+  
+  Serial.println("\n\n=== ESP8266 Beacon + Phone Scanner ===");
+  Serial.print("Beacon ID: ");
+  Serial.println(BEACON_ID);
+  Serial.print("Beacon SSID: ");
+  Serial.println(apSSID);
+  Serial.print("Looking for phone: ");
+  Serial.println(phoneSSID);
+  
+  // === DUAL MODE: Access Point + Station ===
+  WiFi.mode(WIFI_AP_STA);  // Both AP and Station mode
+  delay(200);
+  
+  // 1. Start Access Point (Beacon)
+  Serial.println("\nStarting Access Point (Beacon)...");
+  bool apStarted = WiFi.softAP(apSSID.c_str(), apPassword, wifiChannel, false, 4);
+  
+  if (apStarted) {
+    Serial.println("✓ Beacon AP started!");
+    Serial.print("  AP IP: ");
+    Serial.println(WiFi.softAPIP());
+    Serial.print("  AP MAC: ");
+    Serial.println(WiFi.softAPmacAddress());
+  } else {
+    Serial.println("✗ Failed to start beacon AP!");
+  }
+  
+  // Set maximum WiFi power
+  WiFi.setOutputPower(20.5);
+  
+  // 2. Connect to Home WiFi (to send data to server)
+  Serial.println("\nConnecting to home WiFi...");
+  WiFi.begin(stationSSID, stationPassword);
+  
+  int attempts = 0;
+  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+    delay(500);
+    Serial.print(".");
+    attempts++;
+  }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("\n✓ WiFi connected!");
+    Serial.print("  Station IP: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("\n✗ WiFi connection failed!");
+    Serial.println("  Will continue as beacon only (no data upload)");
+  }
+  
+  // 3. Connect to MQTT Server
+  Serial.println("\nConnecting to MQTT server...");
+  client.setServer(mqtt_server, mqtt_port);
+  
+  Serial.println("\n========================================");
+  Serial.println("Setup Complete!");
+  Serial.println("Beacon SSID: " + apSSID);
+  Serial.println("Scanning for phone: " + String(phoneSSID));
+  Serial.println("========================================\n");
+}
+
+// ============ MAIN LOOP ============
+
+void loop() {
+  // Ensure MQTT connection
+  if (WiFi.status() == WL_CONNECTED) {
+    if (!client.connected()) {
+      connectMQTT();
+    }
+    client.loop();
+  }
+  
+  // Scan for phone at regular intervals
+  if (millis() - lastScanTime >= (SCAN_INTERVAL * 1000)) {
+    scanForPhone();
+    lastScanTime = millis();
+  }
+  
+  // Print status every 30 seconds
+  if (millis() - lastStatusTime >= 30000) {
+    printStatus();
+    lastStatusTime = millis();
+  }
+  
+  delay(100);
+}
+
+// ============ MQTT CONNECTION ============
+
+void connectMQTT() {
+  String clientID = "BEACON_" + String(BEACON_ID);
+  
+  if (client.connect(clientID.c_str())) {
+    Serial.println("✓ MQTT Connected");
+  } else {
+    Serial.print("✗ MQTT Failed, rc=");
+    Serial.println(client.state());
+  }
+}
+
+// ============ SCAN FOR PHONE ============
+
+void scanForPhone() {
+  Serial.println("Scanning for phone...");
+  
+  // Start WiFi scan
+  int networkCount = WiFi.scanNetworks();
+  
+  if (networkCount == 0) {
+    Serial.println("  No networks found");
+    return;
+  }
+  
+  Serial.print("  Found ");
+  Serial.print(networkCount);
+  Serial.println(" networks");
+  
+  bool phoneFound = false;
+  int phoneRSSI = 0;
+  String phoneMAC = "";
+  
+  // Look for phone in scan results
+  for (int i = 0; i < networkCount; i++) {
+    String ssid = WiFi.SSID(i);
+    String bssid = WiFi.BSSIDstr(i);
+    int rssi = WiFi.RSSI(i);
+    
+    // Check if this is the phone we're looking for
+    bool isPhone = false;
+    
+    // Method 1: Match by SSID (phone's hotspot name)
+    if (phoneSSID != nullptr && strlen(phoneSSID) > 0) {
+      if (ssid == phoneSSID) {
+        isPhone = true;
+      }
+    }
+    
+    // Method 2: Match by MAC address (more reliable)
+    if (phoneMACAddress != nullptr && strlen(phoneMACAddress) > 0) {
+      if (bssid == phoneMACAddress) {
+        isPhone = true;
+      }
+    }
+    
+    if (isPhone && rssi > MIN_RSSI) {
+      phoneFound = true;
+      phoneRSSI = rssi;
+      phoneMAC = bssid;
+      
+      Serial.println("  📱 PHONE DETECTED!");
+      Serial.print("    SSID: ");
+      Serial.println(ssid);
+      Serial.print("    MAC: ");
+      Serial.println(bssid);
+      Serial.print("    RSSI: ");
+      Serial.print(rssi);
+      Serial.println(" dBm");
+      break;
+    }
+  }
+  
+  // If phone found, send data to server
+  if (phoneFound) {
+    sendPhoneRSSI(phoneRSSI, phoneMAC);
+  } else {
+    Serial.println("  Phone not detected");
+  }
+  
+  // Clean up scan results
+  WiFi.scanDelete();
+}
+
+// ============ SEND RSSI TO SERVER ============
+
+void sendPhoneRSSI(int rssi, String mac) {
+  if (!client.connected()) {
+    Serial.println("  ⚠ MQTT not connected, cannot send data");
+    return;
+  }
+  
+  // Create JSON message
+  StaticJsonDocument<256> doc;
+  
+  doc["beacon_id"] = "BEACON_" + String(BEACON_ID);
+  doc["phone_mac"] = mac;
+  doc["rssi"] = rssi;
+  doc["timestamp"] = millis();
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  
+  // Publish to MQTT
+  bool published = client.publish(mqtt_topic, jsonString.c_str());
+  
+  if (published) {
+    Serial.print("  ✓ Sent to server: ");
+    Serial.println(jsonString);
+  } else {
+    Serial.println("  ✗ Failed to publish");
+  }
+}
+
+// ============ STATUS PRINTOUT ============
+
+void printStatus() {
+  Serial.println("\n=== STATUS UPDATE ===");
+  Serial.print("Beacon ID: ");
+  Serial.println(BEACON_ID);
+  
+  // AP Status
+  Serial.print("Beacon AP: ");
+  Serial.print(apSSID);
+  Serial.print(" (");
+  Serial.print(WiFi.softAPgetStationNum());
+  Serial.println(" clients connected)");
+  
+  // Station Status
+  Serial.print("WiFi: ");
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("Connected (");
+    Serial.print(WiFi.localIP());
+    Serial.println(")");
+  } else {
+    Serial.println("Disconnected");
+  }
+  
+  // MQTT Status
+  Serial.print("MQTT: ");
+  Serial.println(client.connected() ? "Connected" : "Disconnected");
+  
+  Serial.print("Looking for: ");
+  Serial.println(phoneSSID);
+  Serial.println("====================\n");
+}
