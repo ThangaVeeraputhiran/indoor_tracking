@@ -34,11 +34,11 @@ const char* mqtt_server = "192.168.216.65";  // Change to your laptop's IP
 const int mqtt_port = 1883;
 const char* mqtt_topic = "indoor/position/tracking";
 
-// === Phone Detection Settings ===
-// Enter your phone's WiFi hotspot name OR MAC address
-const char* phoneSSID = "vivo y11";  // Your phone's hotspot SSID
-// OR scan for any device with specific MAC (leave phoneSSID = "" to use MAC only)
-const char* phoneMACAddress = "";  // Example: "AA:BB:CC:DD:EE:FF" (optional)
+// === Device Detection Settings ===
+// Enter the device WiFi name you want to track
+const char* deviceSSID = "DEVICE_1";  // The device's WiFi SSID to track
+// OR scan for any device with specific MAC (leave deviceSSID = "" to use MAC only)
+const char* deviceMACAddress = "";  // Example: "AA:BB:CC:DD:EE:FF" (optional)
 
 const int SCAN_INTERVAL = 2;  // Scan every 2 seconds
 const int MIN_RSSI = -95;  // Ignore very weak signals
@@ -126,9 +126,9 @@ void loop() {
     client.loop();
   }
   
-  // Scan for phone at regular intervals
+  // Scan for device at regular intervals
   if (millis() - lastScanTime >= (SCAN_INTERVAL * 1000)) {
-    scanForPhone();
+    scanForDevice();
     lastScanTime = millis();
   }
   
@@ -156,8 +156,8 @@ void connectMQTT() {
 
 // ============ SCAN FOR PHONE ============
 
-void scanForPhone() {
-  Serial.println("Scanning for phone...");
+void scanForDevice() {
+  Serial.println("Scanning for tracked device...");
   
   // Start WiFi scan
   int networkCount = WiFi.scanNetworks();
@@ -171,39 +171,41 @@ void scanForPhone() {
   Serial.print(networkCount);
   Serial.println(" networks");
   
-  bool phoneFound = false;
-  int phoneRSSI = 0;
-  String phoneMAC = "";
+  bool deviceFound = false;
+  int deviceRSSI = 0;
+  String deviceMAC = "";
+  String detectedSSID = "";
   
-  // Look for phone in scan results
+  // Look for device in scan results
   for (int i = 0; i < networkCount; i++) {
     String ssid = WiFi.SSID(i);
     String bssid = WiFi.BSSIDstr(i);
     int rssi = WiFi.RSSI(i);
     
-    // Check if this is the phone we're looking for
-    bool isPhone = false;
+    // Check if this is the device we're looking for
+    bool isDevice = false;
     
-    // Method 1: Match by SSID (phone's hotspot name)
-    if (phoneSSID != nullptr && strlen(phoneSSID) > 0) {
-      if (ssid == phoneSSID) {
-        isPhone = true;
+    // Method 1: Match by SSID (device's WiFi name)
+    if (deviceSSID != nullptr && strlen(deviceSSID) > 0) {
+      if (ssid == deviceSSID) {
+        isDevice = true;
       }
     }
     
     // Method 2: Match by MAC address (more reliable)
-    if (phoneMACAddress != nullptr && strlen(phoneMACAddress) > 0) {
-      if (bssid == phoneMACAddress) {
-        isPhone = true;
+    if (deviceMACAddress != nullptr && strlen(deviceMACAddress) > 0) {
+      if (bssid == deviceMACAddress) {
+        isDevice = true;
       }
     }
     
-    if (isPhone && rssi > MIN_RSSI) {
-      phoneFound = true;
-      phoneRSSI = rssi;
-      phoneMAC = bssid;
+    if (isDevice && rssi > MIN_RSSI) {
+      deviceFound = true;
+      deviceRSSI = rssi;
+      deviceMAC = bssid;
+      detectedSSID = ssid;
       
-      Serial.println("  📱 PHONE DETECTED!");
+      Serial.println("  📍 DEVICE DETECTED!");
       Serial.print("    SSID: ");
       Serial.println(ssid);
       Serial.print("    MAC: ");
@@ -215,11 +217,11 @@ void scanForPhone() {
     }
   }
   
-  // If phone found, send data to server
-  if (phoneFound) {
-    sendPhoneRSSI(phoneRSSI, phoneMAC);
+  // If device found, send data to server
+  if (deviceFound) {
+    sendDeviceRSSI(deviceRSSI, deviceMAC, detectedSSID);
   } else {
-    Serial.println("  Phone not detected");
+    Serial.println("  Device not detected");
   }
   
   // Clean up scan results
@@ -228,7 +230,7 @@ void scanForPhone() {
 
 // ============ SEND RSSI TO SERVER ============
 
-void sendPhoneRSSI(int rssi, String mac) {
+void sendDeviceRSSI(int rssi, String mac, String ssid) {
   if (!client.connected()) {
     Serial.println("  ⚠ MQTT not connected, cannot send data");
     return;
@@ -238,7 +240,8 @@ void sendPhoneRSSI(int rssi, String mac) {
   StaticJsonDocument<256> doc;
   
   doc["beacon_id"] = "BEACON_" + String(BEACON_ID);
-  doc["phone_mac"] = mac;
+  doc["device_id"] = ssid;        // Use device SSID as identifier
+  doc["device_mac"] = mac;        // Also include MAC for backup
   doc["rssi"] = rssi;
   doc["timestamp"] = millis();
   

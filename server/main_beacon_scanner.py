@@ -69,8 +69,11 @@ class BeaconScannerServer:
             payload = json.loads(msg.payload.decode())
             
             # Detect message type
-            if 'beacon_id' in payload and 'phone_mac' in payload:
-                # New format: Beacon scanning for phone
+            if 'beacon_id' in payload and 'device_id' in payload:
+                # New format: Beacon scanning for device
+                self.handle_beacon_scan(payload, client)
+            elif 'beacon_id' in payload and 'phone_mac' in payload:
+                # Old format: Beacon scanning for phone (legacy)
                 self.handle_beacon_scan(payload, client)
             elif 'scanner_id' in payload or 'beacons' in payload:
                 # Old format: Scanner scanning for beacons
@@ -82,19 +85,22 @@ class BeaconScannerServer:
             logger.error(f"Error processing message: {e}")
     
     def handle_beacon_scan(self, payload, client):
-        """Handle data from beacons that scan for phone"""
+        """Handle data from beacons that scan for device"""
         beacon_id = payload.get('beacon_id', 'unknown')
-        phone_mac = payload.get('phone_mac', 'unknown')
+        
+        # Support both device_id (new) and phone_mac (legacy)
+        device_id = payload.get('device_id', payload.get('phone_mac', 'unknown'))
+        device_mac = payload.get('device_mac', payload.get('phone_mac', 'unknown'))
         rssi = payload.get('rssi', 0)
         
-        logger.info(f"Beacon {beacon_id} detected phone {phone_mac}: {rssi} dBm")
+        logger.info(f"Beacon {beacon_id} detected device {device_id}: {rssi} dBm")
         
         # Store RSSI from this beacon
-        buffer = self.phone_rssi_buffer[phone_mac]
+        buffer = self.phone_rssi_buffer[device_id]
         buffer['rssi_data'][beacon_id] = rssi
         buffer['rssi_ts'][beacon_id] = time.time()
         buffer['last_update'] = time.time()
-        buffer['mac_address'] = phone_mac
+        buffer['mac_address'] = device_id
         
         # Check if we have enough beacons to calculate position
         min_beacons = self.config.get('min_beacons_required', 3)
@@ -111,16 +117,16 @@ class BeaconScannerServer:
             position = self.estimator.estimate_position(fresh_rssi)
             
             if position:
-                logger.info(f"[Phone {phone_mac}] Position: x={position['x']:.2f}m, y={position['y']:.2f}m, z={position['z']:.2f}m")
+                logger.info(f"[Device {device_id}] Position: x={position['x']:.2f}m, y={position['y']:.2f}m, z={position['z']:.2f}m")
                 logger.info(f"   Based on beacons: {list(fresh_rssi.keys())}")
                 
                 # Store position data
-                self.collector.store_position(position, scanner_id=phone_mac)
+                self.collector.store_position(position, scanner_id=device_id)
                 
                 # Publish position back to MQTT
                 position_msg = {
-                    'scanner_id': phone_mac,
-                    'device_id': phone_mac,
+                    'scanner_id': device_id,
+                    'device_id': device_id,
                     'timestamp': datetime.now().isoformat(),
                     'position': position,
                     'beacons_used': list(fresh_rssi.keys()),
@@ -140,7 +146,7 @@ class BeaconScannerServer:
                 # But keep data for a short time in case more beacons report
                 # buffer['rssi_data'] = {}
             else:
-                logger.warning(f"Could not estimate position for {phone_mac}")
+                logger.warning(f"Could not estimate position for {device_id}")
         else:
             logger.info(f"  Waiting for more beacons ({len(fresh_rssi)}/{min_beacons})")
     
