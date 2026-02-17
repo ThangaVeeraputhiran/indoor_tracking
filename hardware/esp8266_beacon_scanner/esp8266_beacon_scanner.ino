@@ -30,7 +30,7 @@ const char* stationSSID = "Tracker";  // Your home WiFi name
 const char* stationPassword = "abcdefgh";  // Your home WiFi password (empty = open network)
 
 // === MQTT Server (Python server on laptop) ===
-const char* mqtt_server = "192.168.216.65";  // Change to your laptop's IP
+const char* mqtt_server = "10.47.136.65";  // Change to your laptop's IP
 const int mqtt_port = 1883;
 const char* mqtt_topic = "indoor/position/tracking";
 
@@ -60,8 +60,8 @@ void setup() {
   Serial.println(BEACON_ID);
   Serial.print("Beacon SSID: ");
   Serial.println(apSSID);
-  Serial.print("Looking for phone: ");
-  Serial.println(phoneSSID);
+  Serial.print("Looking for device: ");
+  Serial.println(deviceSSID);
   
   // === DUAL MODE: Access Point + Station ===
   WiFi.mode(WIFI_AP_STA);  // Both AP and Station mode
@@ -111,7 +111,7 @@ void setup() {
   Serial.println("\n========================================");
   Serial.println("Setup Complete!");
   Serial.println("Beacon SSID: " + apSSID);
-  Serial.println("Scanning for phone: " + String(phoneSSID));
+  Serial.println("Scanning for device: " + String(deviceSSID));
   Serial.println("========================================\n");
 }
 
@@ -170,6 +170,9 @@ void scanForDevice() {
   Serial.print("  Found ");
   Serial.print(networkCount);
   Serial.println(" networks");
+  Serial.print("  Looking for SSID: [");
+  Serial.print(deviceSSID);
+  Serial.println("]");
   
   bool deviceFound = false;
   int deviceRSSI = 0;
@@ -181,6 +184,16 @@ void scanForDevice() {
     String ssid = WiFi.SSID(i);
     String bssid = WiFi.BSSIDstr(i);
     int rssi = WiFi.RSSI(i);
+    
+    // DEBUG: Print all detected networks
+    Serial.print("    [");
+    Serial.print(i);
+    Serial.print("] SSID: [");
+    Serial.print(ssid);
+    Serial.print("] MAC: ");
+    Serial.print(bssid);
+    Serial.print(" RSSI: ");
+    Serial.println(rssi);
     
     // Check if this is the device we're looking for
     bool isDevice = false;
@@ -288,6 +301,6 @@ void printStatus() {
   Serial.println(client.connected() ? "Connected" : "Disconnected");
   
   Serial.print("Looking for: ");
-  Serial.println(phoneSSID);
+  Serial.println(deviceSSID);
   Serial.println("====================\n");
 }
