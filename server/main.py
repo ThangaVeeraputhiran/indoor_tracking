@@ -16,6 +16,9 @@ logger = setup_logger(__name__)
 
 class PositionServer:
     def __init__(self):
+        # Aggregation buffer: {device_id: {beacon_id: (rssi, timestamp)}}
+        self.agg_buffer = {}
+        self.agg_window_ms = 3000  # 3 seconds window for aggregation
         """Initialize the position tracking server"""
         self.config = Config()
         self.estimator = MeanEstimator(
@@ -48,62 +51,59 @@ class PositionServer:
             logger.error(f"Failed to connect to MQTT broker, return code {rc}")
     
     def on_message(self, client, userdata, msg):
-        """Callback when message received from ESP32"""
+        """Callback when message received from ESP32/ESP8266 beacon"""
         try:
-            # Parse JSON payload
             payload = json.loads(msg.payload.decode())
-            
-            # Support both 'device_id' and 'scanner_id' for multi-scanner compatibility
             device_id = payload.get('device_id', payload.get('scanner_id', 'unknown'))
-            scanner_id = payload.get('scanner_id', device_id)
+            beacon_id = payload.get('beacon_id', payload.get('scanner_id', 'unknown'))
+            rssi = payload.get('rssi')
             timestamp = payload.get('timestamp', 0)
-            beacons = payload.get('beacons', [])
-            
-            logger.info(f"Received data from {scanner_id}: {len(beacons)} beacons")
-            
-            # Convert to RSSI dictionary
-            rssi_data = {}
-            for beacon in beacons:
-                address = beacon['address']
-                rssi = beacon['rssi']
-                rssi_data[address] = rssi
-            
-            # Estimate position
-            position = self.estimator.estimate_position(rssi_data)
-            
-            if position:
-                logger.info(f"[{scanner_id}] Position: x={position['x']:.2f}m, y={position['y']:.2f}m, z={position['z']:.2f}m")
-                
-                # Store position data with scanner_id
-                self.collector.store_position(position, scanner_id=scanner_id)
-                
-                # Publish position back to MQTT (optional - for real-time display)
-                position_msg = {
-                    'scanner_id': scanner_id,
-                    'device_id': device_id,
-                    'timestamp': datetime.now().isoformat(),
-                    'position': position
-                }
-                try:
-                    result = client.publish("indoor/position/result", json.dumps(position_msg))
-                    if result.rc == mqtt.MQTT_ERR_SUCCESS:
-                        logger.info(f"✅ Published to MQTT: x={position['x']:.2f}, y={position['y']:.2f}, z={position['z']:.2f}")
-                    else:
-                        logger.error(f"Failed to publish: {result.rc}")
-                except Exception as pub_err:
-                    logger.error(f"Error publishing to MQTT: {pub_err}")
+            now = int(datetime.now().timestamp() * 1000)
+
+            # Aggregate per device
+            buf = self.agg_buffer.setdefault(device_id, {})
+            buf[beacon_id] = (rssi, now)
+
+            # Remove stale beacons (older than window)
+            to_del = [b for b, (_, t) in buf.items() if now - t > self.agg_window_ms]
+            for b in to_del:
+                del buf[b]
+
+            logger.info(f"Aggregated {len(buf)} beacons for {device_id}")
+
+            if len(buf) >= 3:
+                # Prepare RSSI dict for estimator
+                rssi_data = {b: v[0] for b, v in buf.items()}
+                position = self.estimator.estimate_position(rssi_data)
+                if position:
+                    logger.info(f"[{device_id}] Position: x={position['x']:.2f}m, y={position['y']:.2f}m, z={position['z']:.2f}m")
+                    self.collector.store_position(position, scanner_id=device_id)
+                    position_msg = {
+                        'scanner_id': device_id,
+                        'device_id': device_id,
+                        'timestamp': datetime.now().isoformat(),
+                        'position': position
+                    }
+                    try:
+                        result = client.publish("indoor/position/result", json.dumps(position_msg))
+                        if result.rc == mqtt.MQTT_ERR_SUCCESS:
+                            logger.info(f"✅ Published to MQTT: x={position['x']:.2f}, y={position['y']:.2f}, z={position['z']:.2f}")
+                        else:
+                            logger.error(f"Failed to publish: {result.rc}")
+                    except Exception as pub_err:
+                        logger.error(f"Error publishing to MQTT: {pub_err}")
+                else:
+                    logger.warning(f"[{device_id}] Could not estimate position - insufficient beacons")
+                # Clear buffer for this device after position estimate
+                self.agg_buffer[device_id] = {}
             else:
-                logger.warning(f"[{scanner_id}] Could not estimate position - insufficient beacons")
-            
-            # Store raw RSSI data for analysis
-            self.collector.store_rssi_data(rssi_data, scanner_id=scanner_id)
-            
+                logger.warning(f"[{device_id}] Not enough beacons for trilateration: {len(buf)}")
         except Exception as e:
             logger.error(f"Error processing message: {e}")
     
     def start(self):
         """Start the MQTT server"""
-        broker_address = self.config.get('mqtt_broker', 'localhost')
+        broker_address = self.config.get('mqtt_broker', '10.251.60.65')
         broker_port = self.config.get('mqtt_port', 1883)
         
         logger.info(f"Connecting to MQTT broker at {broker_address}:{broker_port}")

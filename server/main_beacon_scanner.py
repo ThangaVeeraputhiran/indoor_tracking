@@ -67,6 +67,7 @@ class BeaconScannerServer:
         try:
             # Parse JSON payload
             payload = json.loads(msg.payload.decode())
+            print("RAW MQTT:", payload)  # Debug: print every raw MQTT message
             
             # Detect message type
             if 'beacon_id' in payload and 'device_id' in payload:
@@ -148,7 +149,7 @@ class BeaconScannerServer:
             else:
                 logger.warning(f"Could not estimate position for {device_id}")
         else:
-            logger.info(f"  Waiting for more beacons ({len(fresh_rssi)}/{min_beacons})")
+            logger.info(f"Received data from {device_id}: {len(fresh_rssi)} beacons (need at least {min_beacons})")
     
     def handle_scanner_mode(self, payload, client):
         """Handle data from scanner scanning for beacons (old mode)"""

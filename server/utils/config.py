@@ -21,8 +21,8 @@ class Config:
         self.defaults = {
             'scan_interval': 2.0,  # seconds
             'scan_duration': 5.0,  # seconds
-            'rssi_reference': -59,  # dBm at 1 meter
-            'path_loss_exponent': 2.0,  # Environmental factor
+            'rssi_reference': -47,  # dBm at 1 meter (measured)
+            'path_loss_exponent': 3.0,  # Environmental factor (indoor, with walls)
             'filter_window_size': 5,
             'min_beacons_required': 3,
             'log_level': 'INFO',

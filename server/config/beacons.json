@@ -1,0 +1,7 @@
+﻿{
+  "beacons": [
+    {"address": "BEACON_1", "name": "Beacon 1", "position": {"x": 0.5, "y": 0.5, "z": 1.2}},
+    {"address": "BEACON_2", "name": "Beacon 2", "position": {"x": 4.5, "y": 0.5, "z": 1.2}},
+    {"address": "BEACON_3", "name": "Beacon 3", "position": {"x": 2.5, "y": 3.5, "z": 1.2}}
+  ]
+}

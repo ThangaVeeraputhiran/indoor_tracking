@@ -1,9 +1,9 @@
 {
-  "mqtt_broker": "localhost",
+  "mqtt_broker": "10.251.60.65",
   "mqtt_port": 1883,
   "mqtt_topic": "indoor/position/tracking",
-  "rssi_reference": -25,
-  "path_loss_exponent": 3.5,
+  "rssi_reference": -40,
+  "path_loss_exponent": 3.0,
   "filter_window_size": 3,
   "min_beacons_required": 3,
   "log_level": "DEBUG",

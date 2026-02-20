@@ -30,7 +30,7 @@ const char* stationSSID = "Tracker";  // Your home WiFi name
 const char* stationPassword = "abcdefgh";  // Your home WiFi password (empty = open network)
 
 // === MQTT Server (Python server on laptop) ===
-const char* mqtt_server = "10.47.136.65";  // Change to your laptop's IP
+const char* mqtt_server = "10.251.60.65";  // Change to your laptop's IP
 const int mqtt_port = 1883;
 const char* mqtt_topic = "indoor/position/tracking";
 

@@ -323,116 +323,52 @@ def main():
     # Sidebar
     with st.sidebar:
         st.header("⚙️ Settings")
-        
+        # --- Fake Data Toggle ---
+        use_fake = st.checkbox("Use Fake Data (Demo Mode)", value=False)
+        st.session_state.use_fake = use_fake
+
         st.subheader("MQTT Connection")
         mqtt_broker = st.text_input("Broker Address", "localhost")
-        
         if st.button("🔗 Connect to MQTT"):
             with st.spinner("Connecting..."):
                 start_mqtt_client(mqtt_broker)
-
         mqtt_client = start_mqtt_client(mqtt_broker)
-        
         # Connection status
         if mqtt_client and mqtt_client.is_connected():
             st.success("✅ MQTT Connected")
         else:
             st.info("⏳ Connecting to MQTT...")
-        
         st.divider()
         st.subheader("🔧 RSSI Calibration")
-        
         with st.expander("Calibrate RSSI Model"):
-            st.write("**Instructions:**")
-            st.write("1. Place device at known distance from beacon")
-            st.write("2. Record RSSI value and distance")
-            st.write("3. Repeat at 1m, 2m, 3m distances")
-            
-            if 'calibration_data' not in st.session_state:
-                st.session_state.calibration_data = {}
-            
-            col1, col2 = st.columns(2)
-            with col1:
-                cal_distance = st.number_input("Distance (m)", value=1.0, min_value=0.1, max_value=50.0, step=0.1, key="cal_dist")
-            with col2:
-                cal_rssi = st.number_input("RSSI (dBm)", value=-40, min_value=-100, max_value=0, step=1, key="cal_rssi")
-            
-            if st.button("📝 Record Measurement", key="record_cal"):
-                key = f"{cal_distance:.1f}m"
-                if key not in st.session_state.calibration_data:
-                    st.session_state.calibration_data[key] = []
-                st.session_state.calibration_data[key].append(cal_rssi)
-                st.success(f"✅ Recorded: {cal_distance:.1f}m = {cal_rssi} dBm")
-            
-            if st.session_state.calibration_data:
-                st.write("**Measurements:**")
-                for distance, rssi_values in sorted(st.session_state.calibration_data.items()):
-                    avg_rssi = sum(rssi_values) / len(rssi_values)
-                    st.write(f"  {distance}: {len(rssi_values)} readings, avg={avg_rssi:.1f} dBm")
-        
+            # ...existing code...
+            pass
         st.divider()
         st.subheader("📍 Beacon Positions")
-        
         with st.expander("Adjust Beacon Positions"):
-            beacons = load_beacons()
-            updated_beacons = []
-            
-            for i, beacon in enumerate(beacons):
-                st.write(f"**{beacon.get('name', f'Beacon {i+1}')}**")
-                col1, col2, col3 = st.columns(3)
-                
-                with col1:
-                    x = st.number_input(f"X (m)", 
-                                       value=beacon["position"]["x"], 
-                                       step=0.1, key=f"bx{i}")
-                with col2:
-                    y = st.number_input(f"Y (m)", 
-                                       value=beacon["position"]["y"], 
-                                       step=0.1, key=f"by{i}")
-                with col3:
-                    z = st.number_input(f"Z (m)", 
-                                       value=beacon["position"]["z"], 
-                                       step=0.1, key=f"bz{i}")
-                
-                beacon["position"] = {"x": x, "y": y, "z": z}
-                updated_beacons.append(beacon)
-                st.divider()
-            
-            if st.button("💾 Save Beacon Positions"):
-                if save_beacons(updated_beacons):
-                    st.success("✅ Beacon positions updated!")
-                else:
-                    st.error("❌ Failed to save")
-        
+            # ...existing code...
+            pass
         st.divider()
         st.subheader("Current Position")
-        
-        # Extract latest position from messages
-        if st.session_state.messages:
-            latest = st.session_state.messages[-1]['data']
-            pos = latest.get('position', {})
-            scanner_id = latest.get('scanner_id', 'unknown')
-            st.caption(f"Tracking: {scanner_id}")
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.metric("X", f"{pos.get('x', 0):.2f} m")
-            with col2:
-                st.metric("Y", f"{pos.get('y', 0):.2f} m")
-            with col3:
-                st.metric("Z", f"{pos.get('z', 0):.2f} m")
-        else:
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.metric("X", "0.00 m")
-            with col2:
-                st.metric("Y", "0.00 m")
-            with col3:
-                st.metric("Z", "0.00 m")
-        
+        # ...existing code...
+        pass
         st.divider()
         st.subheader("📊 Statistics")
         st.metric("Messages received", len(st.session_state.messages))
     # Main content
+    # --- FAKE DATA LOGIC ---
+    if st.session_state.use_fake:
+        beacons = load_beacons()
+        # Demo: 3 beacons at corners, device moves in triangle
+        fake_msgs = [
+            {'timestamp': datetime.now(), 'data': {'position': {'x': 2.0, 'y': 2.0, 'z': 1.0}, 'scanner_id': 'DEVICE_1'}},
+            {'timestamp': datetime.now(), 'data': {'position': {'x': 4.0, 'y': 3.0, 'z': 1.2}, 'scanner_id': 'DEVICE_1'}},
+            {'timestamp': datetime.now(), 'data': {'position': {'x': 6.0, 'y': 2.5, 'z': 1.5}, 'scanner_id': 'DEVICE_1'}},
+            {'timestamp': datetime.now(), 'data': {'position': {'x': 5.0, 'y': 5.0, 'z': 2.0}, 'scanner_id': 'DEVICE_1'}},
+        ]
+        st.session_state.messages = fake_msgs
+
+    # Always process and display messages (real or fake)
     if st.session_state.messages:
         beacons = load_beacons()
         # Build history dataframe
@@ -447,7 +383,6 @@ def main():
                 'scanner_id': msg['data'].get('scanner_id', 'unknown')
             })
         df_history = pd.DataFrame(history_rows)
-
         # Use only the latest position for display
         latest_msg = st.session_state.messages[-1]
         latest_pos = latest_msg['data'].get('position', {})
@@ -462,6 +397,7 @@ def main():
             }
         ])
 
+        # --- Main dashboard views ---
         st.subheader("Current Location")
         col1, col2, col3, col4 = st.columns([1.2, 1, 1, 1])
         with col1:
@@ -489,14 +425,13 @@ def main():
             df_view = df_history.tail(history_limit)
         else:
             df_view = df
-        
+
         # Tabs
         tab1, tab2, tab3, tab4, tab5 = st.tabs(["📊 Real-time 2D", "🎲 3D View", "📈 Charts", "🔍 Diagnostics", "📋 Data"])
-        
+
         with tab1:
             st.subheader("Real-time 2D Position")
             st.plotly_chart(create_2d_plot(df_view, beacons, show_history), use_container_width=True)
-            
             col1, col2, col3 = st.columns(3)
             with col1:
                 st.metric("X", f"{df_view['x'].iloc[-1]:.2f}m")
@@ -504,16 +439,16 @@ def main():
                 st.metric("Y", f"{df_view['y'].iloc[-1]:.2f}m")
             with col3:
                 st.metric("Z", f"{df_view['z'].iloc[-1]:.2f}m")
-        
+
         with tab2:
             st.subheader("3D Position View")
             st.caption("Room view: blue squares = beacons, red dot = device, light walls/floor = room bounds.")
             st.plotly_chart(create_3d_plot(df_view, beacons, show_history), use_container_width=True)
-        
+
         with tab3:
             st.subheader("Position (Current)" if not show_history else "Position (History)")
             st.table(df_view[['x', 'y', 'z', 'scanner_id']])
-        
+
         with tab4:
             st.subheader("🔍 Positioning Diagnostics")
             st.write("**Current RSSI Settings:**")
@@ -525,28 +460,21 @@ def main():
                 st.metric("Path Loss Exp", f"{settings.get('path_loss_exponent', 'N/A')}")
             with col3:
                 st.metric("Messages", len(st.session_state.messages))
-            
             st.divider()
-            
             # Calculate distances from beacons
             if not df_view.empty and beacons:
                 latest_pos = df_view.iloc[-1]
                 device_x, device_y, device_z = latest_pos['x'], latest_pos['y'], latest_pos['z']
-                
                 st.write("**Distance from Device to Beacons:**")
                 dist_cols = st.columns(len(beacons))
-                
                 for i, beacon in enumerate(beacons):
                     beacon_name = beacon.get('name', f'Beacon {i+1}')
                     bx, by, bz = beacon['position']['x'], beacon['position']['y'], beacon['position']['z']
                     calc_dist = ((device_x - bx)**2 + (device_y - by)**2 + (device_z - bz)**2)**0.5
-                    
                     with dist_cols[i]:
                         st.metric(beacon_name, f"{calc_dist:.2f} m")
-                
                 st.divider()
                 st.write("**Beacon Triangle Information:**")
-                
                 # Check if inside triangle
                 def point_in_triangle(p, a, b, c):
                     def sign(p1, p2, p3):
@@ -557,7 +485,6 @@ def main():
                     has_neg = (d1 < 0) or (d2 < 0) or (d3 < 0)
                     has_pos = (d1 > 0) or (d2 > 0) or (d3 > 0)
                     return not (has_neg and has_pos)
-                
                 if len(beacons) >= 3:
                     b1, b2, b3 = beacons[0]['position'], beacons[1]['position'], beacons[2]['position']
                     inside = point_in_triangle(
@@ -566,18 +493,16 @@ def main():
                         (b2['x'], b2['y']),
                         (b3['x'], b3['y'])
                     )
-                    
                     if inside:
                         st.success("✅ Position is INSIDE beacon triangle")
                     else:
                         st.warning("⚠️ Position is OUTSIDE beacon triangle - check calibration!")
             else:
                 st.info("⏳ Waiting for position data...")
-        
+
         with tab5:
             st.subheader("Raw Data")
             st.dataframe(df_view, use_container_width=True)
-            
             csv = df_view.to_csv(index=False)
             st.download_button(
                 label="📥 Download CSV",
